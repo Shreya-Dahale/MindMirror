@@ -1,0 +1,211 @@
+{
+  "info": {
+    "name": "MindMirror API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000/api"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "journalId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health",
+        "header": [],
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "Create profile",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/users/me",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"displayName\": \"Test\",\n  \"timezone\": \"Asia/Kolkata\",\n  \"isAdultConfirmed\": true,\n  \"analysisConsent\": true\n}"
+        }
+      }
+    },
+    {
+      "name": "Get profile",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/users/me",
+        "header": []
+      }
+    },
+    {
+      "name": "Update profile",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/users/me",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"displayName\": \"New name\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Create journal",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/journals",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"dayText\": \"I caught the morning train.\",\n  \"upsetText\": \"Someone sat in my seat.\",\n  \"excitingText\": \"The sunset was lovely.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) pm.collectionVariables.set('journalId', pm.response.json().journal.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List journals",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/journals?page=1&limit=20",
+        "header": []
+      }
+    },
+    {
+      "name": "Get journal",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/journals/{{journalId}}",
+        "header": []
+      }
+    },
+    {
+      "name": "Edit journal",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/journals/{{journalId}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"dayText\": \"I caught the morning train.\",\n  \"upsetText\": \"Someone sat in my seat.\",\n  \"excitingText\": \"The sunset was lovely.\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Retry analysis",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/journals/{{journalId}}/analyze",
+        "header": []
+      }
+    },
+    {
+      "name": "Delete journal",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/journals/{{journalId}}",
+        "header": []
+      }
+    },
+    {
+      "name": "Submit quiz",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/quizzes",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"answers\": [\n    3,\n    2,\n    3,\n    2,\n    3\n  ]\n}"
+        }
+      }
+    },
+    {
+      "name": "List quizzes",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/quizzes",
+        "header": []
+      }
+    },
+    {
+      "name": "Insights",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/insights?from=2026-11-01&to=2026-11-30",
+        "header": []
+      }
+    },
+    {
+      "name": "Calendar",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/calendar?month=2026-11",
+        "header": []
+      }
+    },
+    {
+      "name": "DELETE ACCOUNT (careful)",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/users/me",
+        "header": []
+      }
+    }
+  ]
+}

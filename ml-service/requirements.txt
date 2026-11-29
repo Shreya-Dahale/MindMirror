@@ -1,0 +1,10 @@
+# OWNER: Shreya D. Uncomment when work starts, then pin the exact versions you install.
+# fastapi
+# uvicorn
+# pydantic
+# torch
+# transformers
+# datasets
+# scikit-learn
+# pandas
+# pytest
