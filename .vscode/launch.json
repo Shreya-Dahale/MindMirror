@@ -1,0 +1,42 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "ML Service: FastAPI (uvicorn)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "app.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000",
+        "--reload"
+      ],
+      "cwd": "${workspaceFolder}/ml-service",
+      "envFile": "${workspaceFolder}/ml-service/.env",
+      "justMyCode": true
+    },
+    {
+      "name": "Server: Express Journaling API",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/server/src/index.js",
+      "cwd": "${workspaceFolder}/server",
+      "envFile": "${workspaceFolder}/server/.env",
+      "skipFiles": [
+        "<node_internals>/**"
+      ]
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Full Journaling Stack (ML + Server)",
+      "configurations": [
+        "ML Service: FastAPI (uvicorn)",
+        "Server: Express Journaling API"
+      ]
+    }
+  ]
+}

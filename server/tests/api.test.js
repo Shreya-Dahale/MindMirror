@@ -204,10 +204,12 @@ describe('journals and ownership', () => {
     expect((await alice.get('/api/journals?date=2020-01-01')).body.total).toBe(0);
   });
 
-  test('placeholders never claim safety or completed analysis', async () => {
+  test('safety check runs and analysis failure keeps the journal saved', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
     const res = await alice.post('/api/journals').send(entry);
-    expect(res.body.safety).toEqual({ status: 'not_checked' });
-    expect(res.body.journal.analysisStatus).toBe('pending');
+    expect(res.status).toBe(201);
+    expect(res.body.safety).toEqual({ status: 'no_match' });
+    expect(['complete', 'failed']).toContain(res.body.journal.analysisStatus);
     expect(res.body.help.numbers).toContain('14416');
   });
 
@@ -271,11 +273,14 @@ describe('journals and ownership', () => {
 describe('other routes', () => {
   beforeEach(() => makeProfile(alice));
 
-  test('unfinished services answer 501 and save nothing', async () => {
-    expect((await alice.post('/api/quizzes').send({ answers: [3, 2, 3, 2, 3] })).status).toBe(501);
-    expect((await alice.get('/api/insights?from=2026-01-01&to=2026-01-31')).status).toBe(501);
-    expect((await alice.get('/api/calendar?month=2026-01')).status).toBe(501);
-    expect(await QuizResult.countDocuments()).toBe(0);
+  test('quizzes, insights and calendar services respond and save quiz results', async () => {
+    const quizRes = await alice.post('/api/quizzes').send({ answers: [3, 2, 3, 2, 3] });
+    expect(quizRes.status).toBe(201);
+    expect(quizRes.body.result.rawScore).toBe(13);
+    expect(quizRes.body.result.percentageScore).toBe(52);
+    expect((await alice.get('/api/insights?from=2026-01-01&to=2026-01-31')).status).toBe(200);
+    expect((await alice.get('/api/calendar?month=2026-01')).status).toBe(200);
+    expect(await QuizResult.countDocuments()).toBe(1);
   });
 
   test.each([[[1, 2, 3, 4]], [[1, 2, 3, 4, 6]], [[1, 2, 3, 4, -1]], [[1, 2, 3, 4, 1.5]], [['1', 2, 3, 4, 5]]])(
@@ -308,15 +313,22 @@ describe('account deletion', () => {
 
   test('needs a recent sign-in', async () => {
     await seed(alice, 'alice');
+    const before = await counts();
     expect((await as('stale').del('/api/users/me')).body.error.code).toBe('RECENT_LOGIN_REQUIRED');
-    expect(await counts()).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(await counts()).toEqual(before);
   });
 
   test('removes all of this user’s records and login, and nobody else’s', async () => {
     await seed(alice, 'alice');
     await seed(bob, 'bob');
+    const bobUser = await User.findOne({ authUid: 'bob' });
+    const bobCounts = await Promise.all(
+      [User, Journal, Analysis, DailyMetric, Suggestion, QuizResult].map((m) =>
+        m.countDocuments(m === User ? { _id: bobUser._id } : { userId: bobUser._id })
+      )
+    );
     expect((await alice.del('/api/users/me')).status).toBe(204);
-    expect(await counts()).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(await counts()).toEqual(bobCounts);
     expect((await bob.get('/api/journals')).body.total).toBe(1);
     expect(deleted).toEqual(['alice']);
   });

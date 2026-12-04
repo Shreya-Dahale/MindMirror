@@ -1,0 +1,66 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Start ML Service (FastAPI)",
+      "type": "shell",
+      "command": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload",
+      "options": {
+        "cwd": "${workspaceFolder}/ml-service"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Start Journaling Server (Express)",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": {
+        "cwd": "${workspaceFolder}/server"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Train 28-Label GoEmotions Model",
+      "type": "shell",
+      "command": "python training/train.py",
+      "options": {
+        "cwd": "${workspaceFolder}/ml-service"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Evaluate 28-Label Model",
+      "type": "shell",
+      "command": "python training/evaluate.py",
+      "options": {
+        "cwd": "${workspaceFolder}/ml-service"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Test: ML Service (pytest)",
+      "type": "shell",
+      "command": "python -m pytest -v",
+      "options": {
+        "cwd": "${workspaceFolder}/ml-service"
+      },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Test: Journaling Server (npm test)",
+      "type": "shell",
+      "command": "npm test",
+      "options": {
+        "cwd": "${workspaceFolder}/server",
+        "env": {
+          "NODE_OPTIONS": "--experimental-vm-modules"
+        }
+      },
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

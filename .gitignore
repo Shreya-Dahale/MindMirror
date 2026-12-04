@@ -1,0 +1,34 @@
+# Environment & Secrets
+.env
+*.env
+!.env.example
+*serviceAccount*.json
+*firebase-adminsdk*.json
+
+# Dependencies
+node_modules/
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Training caches & heavy transformer weights
+ml-service/training/.cache/
+ml-service/models/
+*.pt
+*.bin
+*.safetensors
+*.h5
+*.onnx
+
+# Logs & Test coverage
+*.log
+coverage/
+.pytest_cache/
+.nyc_output/
+
+# OS
+.DS_Store
+Thumbs.db

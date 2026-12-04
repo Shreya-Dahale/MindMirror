@@ -1,0 +1,27 @@
+{
+  "folders": [
+    {
+      "name": "MindMirror (Root)",
+      "path": "."
+    },
+    {
+      "name": "ML Service (Python / FastAPI)",
+      "path": "ml-service"
+    },
+    {
+      "name": "Server (Node / Express - Journaling)",
+      "path": "server"
+    }
+  ],
+  "settings": {
+    "editor.formatOnSave": true,
+    "editor.tabSize": 2,
+    "python.testing.pytestEnabled": true,
+    "python.testing.pytestArgs": ["ml-service/tests"],
+    "files.exclude": {
+      "**/__pycache__": true,
+      "**/.pytest_cache": true,
+      "**/node_modules": true
+    }
+  }
+}
