@@ -90,6 +90,15 @@ def test_empty_and_invalid_inputs_rejected_with_422(client, auth_headers, payloa
     assert res.status_code == 422
 
 
+def test_malformed_json_rejected_with_422(client, auth_headers):
+    res = client.post(
+        "/analyze",
+        content=b"{bad json",
+        headers={**auth_headers, "Content-Type": "application/json"},
+    )
+    assert res.status_code == 422
+
+
 def test_analyze_matches_api_contract_with_empty_optional_prompts(client, auth_headers):
     res = client.post(
         "/analyze",
@@ -115,6 +124,7 @@ def test_analyze_matches_api_contract_with_empty_optional_prompts(client, auth_h
     ]
     for sentence in sentences:
         assert set(sentence.keys()) == {"prompt", "sentenceNumber", "scores"}
+        assert len(sentence["scores"]) == 28
         assert list(sentence["scores"].keys()) == GOEMOTIONS_LABELS
         assert all(0.0 <= val <= 1.0 for val in sentence["scores"].values())
 
@@ -126,7 +136,7 @@ def test_analyze_matches_api_contract_with_empty_optional_prompts(client, auth_h
     assert body["recurringThemes"] == []
 
 
-def test_analyze_omitted_optional_fields_and_max_length_boundary(client, auth_headers):
+def test_analyze_omitted_optional_fields_and_very_long_text(client, auth_headers):
     minimal = client.post(
         "/analyze",
         json={"dayText": "Walked to class.\tHad tea.\nFelt calm."},
@@ -136,13 +146,53 @@ def test_analyze_omitted_optional_fields_and_max_length_boundary(client, auth_he
     assert len(minimal.json()["sentences"]) == 3
 
     max_day = ("I studied hard for my exam and met my friends. " * 120).strip()[:5000]
+    max_upset = ("The traffic was exhausting and delayed my commute. " * 110).strip()[:5000]
+    max_exciting = ("Watching the sunset in the park felt peaceful! " * 120).strip()[:5000]
     boundary = client.post(
         "/analyze",
-        json={"dayText": max_day, "upsetText": "", "excitingText": ""},
+        json={
+            "dayText": max_day,
+            "upsetText": max_upset,
+            "excitingText": max_exciting,
+        },
         headers=auth_headers,
     )
     assert boundary.status_code == 200
-    assert len(boundary.json()["sentences"]) >= 80
+    sents = boundary.json()["sentences"]
+    assert len(sents) >= 240
+    assert {s["prompt"] for s in sents} == {"day", "upset", "exciting"}
+    assert all(len(s["scores"]) == 28 for s in sents)
+
+    # Single 5000-char sentence without punctuation should still succeed cleanly
+    unbroken_long = ("word " * 1000).strip()[:5000]
+    single_long = client.post(
+        "/analyze",
+        json={"dayText": unbroken_long, "upsetText": "", "excitingText": ""},
+        headers=auth_headers,
+    )
+    assert single_long.status_code == 200
+    assert len(single_long.json()["sentences"]) == 1
+    assert len(single_long.json()["sentences"][0]["scores"]) == 28
+
+
+def test_analyze_negation_handling(client, auth_headers):
+    pos_res = client.post(
+        "/analyze",
+        json={"dayText": "I am happy today.", "upsetText": "", "excitingText": ""},
+        headers=auth_headers,
+    )
+    neg_res = client.post(
+        "/analyze",
+        json={"dayText": "I am not happy today.", "upsetText": "", "excitingText": ""},
+        headers=auth_headers,
+    )
+    assert pos_res.status_code == 200
+    assert neg_res.status_code == 200
+
+    pos_scores = pos_res.json()["sentences"][0]["scores"]
+    neg_scores = neg_res.json()["sentences"][0]["scores"]
+    assert len(pos_scores) == 28 and len(neg_scores) == 28
+    assert neg_scores["joy"] < pos_scores["joy"]
 
 
 def test_analyze_does_not_log_journal_text(client, auth_headers, caplog):
