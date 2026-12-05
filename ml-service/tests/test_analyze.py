@@ -1,6 +1,8 @@
-"""Pytest suite for MindMirror ML service (preprocessing, themes, 28-label scoring, auth)."""
+"""FastAPI integration and API-contract tests for MindMirror ML service."""
 
 from __future__ import annotations
+
+import logging
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,18 +14,6 @@ from app.main import (
     calculate_tension_signal,
     find_recurring_themes,
 )
-from app.predict import predict_emotion, predict_sentence_scores
-from app.preprocess import preprocess_prompts, split_sentences
-from app.themes import detect_themes, detect_themes_for_prompts
-
-TEST_KEY = "unit-test-service-key"
-
-
-@pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setenv("ML_SERVICE_KEY", TEST_KEY)
-    with TestClient(app) as test_client:
-        yield test_client
 
 
 def test_refuses_to_start_when_service_key_empty(monkeypatch):
@@ -38,115 +28,166 @@ def test_refuses_to_start_when_service_key_empty(monkeypatch):
             pass
 
 
-def test_missing_or_wrong_service_key_returns_401(client):
+def test_health_endpoint_does_not_require_service_key(client):
+    res = client.get("/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert isinstance(body["modelVersion"], str) and len(body["modelVersion"]) > 0
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"X-Service-Key": ""},
+        {"X-Service-Key": "wrong-key"},
+        {"X-Service-Key": "Bearer unit-test-service-key"},
+    ],
+)
+def test_invalid_or_missing_service_key_returns_401(client, headers):
     payload = {"dayText": "I walked to class."}
-    res_missing = client.post("/analyze", json=payload)
-    assert res_missing.status_code == 401
+    res_analyze = client.post("/analyze", json=payload, headers=headers)
+    assert res_analyze.status_code == 401
 
-    res_wrong = client.post("/analyze", json=payload, headers={"X-Service-Key": "wrong-key"})
-    assert res_wrong.status_code == 401
-
-
-def test_invalid_inputs_rejected(client):
-    headers = {"X-Service-Key": TEST_KEY}
-
-    assert client.post("/analyze", json={"dayText": ""}, headers=headers).status_code == 422
-    assert client.post("/analyze", json={"dayText": "   "}, headers=headers).status_code == 422
-    assert client.post("/analyze", json={"dayText": "a" * 5001}, headers=headers).status_code == 422
-    assert client.post("/analyze", json={"dayText": "hello\x00world"}, headers=headers).status_code == 422
-    assert client.post("/analyze", json={"dayText": "ok", "extra": 1}, headers=headers).status_code == 422
+    res_themes = client.post(
+        "/analytics/recurring-themes",
+        json={"themeHistory": [["studies"]]},
+        headers=headers,
+    )
+    assert res_themes.status_code == 401
 
 
-def test_empty_optional_answers_and_28_scores_per_sentence(client):
-    headers = {"X-Service-Key": TEST_KEY}
+def test_empty_server_service_key_during_request_returns_503(client, monkeypatch):
+    monkeypatch.setenv("ML_SERVICE_KEY", "")
+    res = client.post(
+        "/analyze",
+        json={"dayText": "I walked to class."},
+        headers={"X-Service-Key": "anything"},
+    )
+    assert res.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"dayText": ""},
+        {"dayText": "   \n\t  "},
+        {"dayText": None},
+        {"dayText": 123},
+        {"dayText": ["not", "a", "string"]},
+        {"dayText": "a" * 5001},
+        {"dayText": "Valid day.", "upsetText": "a" * 5001},
+        {"dayText": "Valid day.", "excitingText": "a" * 5001},
+        {"dayText": "hello\x00world"},
+        {"dayText": "Valid day.", "upsetText": "bad\x07char"},
+        {"dayText": "Valid day.", "unknownField": "nope"},
+    ],
+)
+def test_empty_and_invalid_inputs_rejected_with_422(client, auth_headers, payload):
+    res = client.post("/analyze", json=payload, headers=auth_headers)
+    assert res.status_code == 422
+
+
+def test_analyze_matches_api_contract_with_empty_optional_prompts(client, auth_headers):
     res = client.post(
         "/analyze",
         json={
             "dayText": "I caught the morning train. The exam was tough!",
-            "upsetText": "",
+            "upsetText": "   ",
             "excitingText": "The sunset was lovely.",
         },
-        headers=headers,
+        headers=auth_headers,
     )
     assert res.status_code == 200
     body = res.json()
 
-    assert body["modelVersion"]
+    assert isinstance(body["modelVersion"], str) and len(body["modelVersion"]) > 0
     assert list(body["thresholds"].keys()) == GOEMOTIONS_LABELS
     assert len(body["thresholds"]) == 28
 
     sentences = body["sentences"]
-    assert len(sentences) == 3
     assert [(s["prompt"], s["sentenceNumber"]) for s in sentences] == [
         ("day", 1),
         ("day", 2),
         ("exciting", 1),
     ]
-    for s in sentences:
-        assert "text" not in s  # never copy sentence text into analysis output
-        assert list(s["scores"].keys()) == GOEMOTIONS_LABELS
-        assert all(0.0 <= val <= 1.0 for val in s["scores"].values())
+    for sentence in sentences:
+        assert set(sentence.keys()) == {"prompt", "sentenceNumber", "scores"}
+        assert list(sentence["scores"].keys()) == GOEMOTIONS_LABELS
+        assert all(0.0 <= val <= 1.0 for val in sentence["scores"].values())
 
     assert "travel" in body["themes"]
     assert "studies" in body["themes"]
     assert "nature" in body["themes"]
+    assert 0 <= body["happinessIndex"] <= 100
+    assert 0 <= body["tensionSignal"] <= 100
+    assert body["recurringThemes"] == []
 
 
-def test_sentence_preprocessing_abbreviations_and_negation():
-    text = "Dr. Patel gave us 3.5 hours for the lab. I was not happy about it! Wait, really?"
-    sents = split_sentences(text)
-    assert sents == [
-        "Dr. Patel gave us 3.5 hours for the lab.",
-        "I was not happy about it!",
-        "Wait, really?",
-    ]
-
-    records = preprocess_prompts(day_text=text, upset_text="", exciting_text="Great news.")
-    assert len(records) == 4
-    assert records[0]["prompt"] == "day" and records[0]["sentenceNumber"] == 1
-    assert records[3]["prompt"] == "exciting" and records[3]["sentenceNumber"] == 1
-
-    # Negation ("not happy") must be preserved and lower joy / raise negative emotion compared to "happy"
-    pos_scores = predict_sentence_scores("I am happy today.")
-    neg_scores = predict_sentence_scores("I am not happy today.")
-    assert neg_scores["joy"] < pos_scores["joy"]
-
-
-def test_very_long_text_within_limit(client):
-    headers = {"X-Service-Key": TEST_KEY}
-    long_day = ("I studied hard for my exam and met my friends. " * 90).strip()[:4950]
-    res = client.post(
+def test_analyze_omitted_optional_fields_and_max_length_boundary(client, auth_headers):
+    minimal = client.post(
         "/analyze",
-        json={"dayText": long_day, "upsetText": "", "excitingText": ""},
-        headers=headers,
+        json={"dayText": "Walked to class.\tHad tea.\nFelt calm."},
+        headers=auth_headers,
     )
+    assert minimal.status_code == 200
+    assert len(minimal.json()["sentences"]) == 3
+
+    max_day = ("I studied hard for my exam and met my friends. " * 120).strip()[:5000]
+    boundary = client.post(
+        "/analyze",
+        json={"dayText": max_day, "upsetText": "", "excitingText": ""},
+        headers=auth_headers,
+    )
+    assert boundary.status_code == 200
+    assert len(boundary.json()["sentences"]) >= 80
+
+
+def test_analyze_does_not_log_journal_text(client, auth_headers, caplog):
+    secret_phrase = "UNIQUE_PRIVATE_JOURNAL_TEXT_98765"
+    with caplog.at_level(logging.DEBUG):
+        res = client.post(
+            "/analyze",
+            json={"dayText": secret_phrase, "upsetText": "", "excitingText": ""},
+            headers=auth_headers,
+        )
     assert res.status_code == 200
-    assert len(res.json()["sentences"]) >= 80
+    assert secret_phrase not in caplog.text
+    assert secret_phrase not in res.text
 
 
-def test_themes_and_no_substring_false_positives():
-    assert detect_themes("Went to a restaurant today.") == ["other"]
-    assert detect_themes("Studied for my college exam and assignment.") == ["studies"]
-    assert detect_themes_for_prompts(["I went to the gym.", "Nothing special."]) == ["health"]
-    assert detect_themes_for_prompts(["Just an ordinary day."]) == ["other"]
-
-
-def test_indices_and_recurring_themes_helpers(client):
+def test_indices_and_recurring_themes_endpoints_and_edge_cases(client, auth_headers):
+    assert calculate_happiness_index([]) == 50
+    assert calculate_happiness_index(["neutral", "curiosity"]) == 50
     assert calculate_happiness_index(["joy", "gratitude"]) == 100
     assert calculate_happiness_index(["sadness", "fear"]) == 0
-    assert calculate_happiness_index([]) == 50
+    assert calculate_happiness_index(["joy", "sadness"]) == 50.0
+
+    assert calculate_tension_signal([]) == 0
     assert calculate_tension_signal(["nervousness", "joy"]) == 50.0
-    assert find_recurring_themes([["studies", "sleep"], ["studies"], ["travel"], ["studies", "sleep"]]) == ["studies"]
+
+    # Same theme repeated within one day must still count as 1 day
+    assert (
+        find_recurring_themes(
+            [
+                ["studies", "studies", "sleep"],
+                ["studies"],
+                ["travel"],
+                ["studies", "sleep"],
+                ["other"],
+                ["other"],
+                ["other"],
+            ]
+        )
+        == ["studies"]
+    )
 
     res = client.post(
         "/analytics/recurring-themes",
-        json={"themeHistory": [["studies", "sleep"], ["studies"], ["studies", "other"], ["other"], ["other"]]},
-        headers={"X-Service-Key": TEST_KEY},
+        json={"themeHistory": [["work", "work"], ["work"], ["work", "other"], ["other"]]},
+        headers=auth_headers,
     )
     assert res.status_code == 200
-    assert res.json()["recurringThemes"] == ["studies"]
-
-
-def test_legacy_predict_emotion_preserved():
-    label = predict_emotion("I felt very happy after completing my project.")
-    assert isinstance(label, str) and len(label) > 0
+    assert res.json() == {"recurringThemes": ["work"]}
